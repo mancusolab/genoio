@@ -58,7 +58,7 @@ enum Predicate {
     Snp,
     Biallelic,
     Qual { min: Option<f32>, max: Option<f32> },
-    Maf { min: Option<f32>, max: Option<f32> },
+    Maf { min: Option<f64>, max: Option<f64> },
     Mac { min: Option<u32>, max: Option<u32> },
     MissingRate { max: f32 },
     Polymorphic,
@@ -637,11 +637,11 @@ impl Predicate {
                 plan.mac_max = min_option(plan.mac_max, *max);
             }
             Self::Maf { min, max } => {
-                plan.maf_min = max_f32_option(plan.maf_min, *min);
-                plan.maf_max = min_f32_option(plan.maf_max, *max);
+                plan.maf_min = max_option(plan.maf_min, *min);
+                plan.maf_max = min_option(plan.maf_max, *max);
             }
             Self::MissingRate { max } => {
-                plan.missing_rate_max = min_f32_option(plan.missing_rate_max, Some(*max));
+                plan.missing_rate_max = min_option(plan.missing_rate_max, Some(*max));
             }
             Self::Chrom(_)
             | Self::Region { .. }
@@ -731,7 +731,7 @@ impl Predicate {
                     min: right_min,
                     max: right_max,
                 },
-            ) => combine_f32_range(*left_min, *left_max, *right_min, *right_max)
+            ) => combine_range(*left_min, *left_max, *right_min, *right_max)
                 .map_or(AlwaysFalse, |(min, max)| Combined(Self::Qual { min, max })),
             (
                 Self::Maf {
@@ -742,7 +742,7 @@ impl Predicate {
                     min: right_min,
                     max: right_max,
                 },
-            ) => combine_f32_range(*left_min, *left_max, *right_min, *right_max)
+            ) => combine_range(*left_min, *left_max, *right_min, *right_max)
                 .map_or(AlwaysFalse, |(min, max)| Combined(Self::Maf { min, max })),
             (
                 Self::Mac {
@@ -753,7 +753,7 @@ impl Predicate {
                     min: right_min,
                     max: right_max,
                 },
-            ) => combine_u32_range(*left_min, *left_max, *right_min, *right_max)
+            ) => combine_range(*left_min, *left_max, *right_min, *right_max)
                 .map_or(AlwaysFalse, |(min, max)| Combined(Self::Mac { min, max })),
             (Self::MissingRate { max: left }, Self::MissingRate { max: right }) => {
                 Combined(Self::MissingRate {
@@ -778,43 +778,12 @@ impl Predicate {
     }
 }
 
-fn combine_f32_range(
-    left_min: Option<f32>,
-    left_max: Option<f32>,
-    right_min: Option<f32>,
-    right_max: Option<f32>,
-) -> Option<(Option<f32>, Option<f32>)> {
-    let min = max_f32_option(left_min, right_min);
-    let max = min_f32_option(left_max, right_max);
-    if min.zip(max).is_some_and(|(min, max)| min > max) {
-        None
-    } else {
-        Some((min, max))
-    }
-}
-
-fn max_f32_option(left: Option<f32>, right: Option<f32>) -> Option<f32> {
-    match (left, right) {
-        (Some(left), Some(right)) => Some(left.max(right)),
-        (Some(value), None) | (None, Some(value)) => Some(value),
-        (None, None) => None,
-    }
-}
-
-fn min_f32_option(left: Option<f32>, right: Option<f32>) -> Option<f32> {
-    match (left, right) {
-        (Some(left), Some(right)) => Some(left.min(right)),
-        (Some(value), None) | (None, Some(value)) => Some(value),
-        (None, None) => None,
-    }
-}
-
-fn combine_u32_range(
-    left_min: Option<u32>,
-    left_max: Option<u32>,
-    right_min: Option<u32>,
-    right_max: Option<u32>,
-) -> Option<(Option<u32>, Option<u32>)> {
+fn combine_range<T: PartialOrd + Copy>(
+    left_min: Option<T>,
+    left_max: Option<T>,
+    right_min: Option<T>,
+    right_max: Option<T>,
+) -> Option<(Option<T>, Option<T>)> {
     let min = max_option(left_min, right_min);
     let max = min_option(left_max, right_max);
     if min.zip(max).is_some_and(|(min, max)| min > max) {
@@ -824,24 +793,33 @@ fn combine_u32_range(
     }
 }
 
-fn max_option<T: Ord + Copy>(left: Option<T>, right: Option<T>) -> Option<T> {
+fn max_option<T: PartialOrd + Copy>(left: Option<T>, right: Option<T>) -> Option<T> {
     match (left, right) {
-        (Some(left), Some(right)) => Some(left.max(right)),
+        (Some(left), Some(right)) => Some(if left >= right { left } else { right }),
         (Some(value), None) | (None, Some(value)) => Some(value),
         (None, None) => None,
     }
 }
 
-fn min_option<T: Ord + Copy>(left: Option<T>, right: Option<T>) -> Option<T> {
+fn min_option<T: PartialOrd + Copy>(left: Option<T>, right: Option<T>) -> Option<T> {
     match (left, right) {
-        (Some(left), Some(right)) => Some(left.min(right)),
+        (Some(left), Some(right)) => Some(if left <= right { left } else { right }),
         (Some(value), None) | (None, Some(value)) => Some(value),
         (None, None) => None,
     }
 }
 
 fn is_snp(variant: &(impl VariantMetadataView + ?Sized)) -> bool {
-    is_biallelic(variant) && variant.a0().len() == 1 && variant.a1().len() == 1
+    let is_base = |allele: &str| {
+        matches!(
+            allele.as_bytes(),
+            [b'A' | b'C' | b'G' | b'T' | b'a' | b'c' | b'g' | b't']
+        )
+    };
+    is_biallelic(variant)
+        && is_base(variant.a0())
+        && is_base(variant.a1())
+        && !variant.a0().eq_ignore_ascii_case(variant.a1())
 }
 
 fn is_biallelic(variant: &(impl VariantMetadataView + ?Sized)) -> bool {

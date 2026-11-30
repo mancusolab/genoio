@@ -566,3 +566,51 @@ def test_variants_rejects_python_callbacks(tmp_path):
 
     with pytest.raises(genoio.InvalidOptionError, match="serializable"):
         cast(Any, dataset.read)(variants=lambda variant: True)
+
+
+@pytest.mark.parametrize("dosage", ["hardcall", "dosage"])
+def test_maf_inclusive_boundary_in_both_allele_orientations(tmp_path, dosage):
+    import genoio
+
+    path = tmp_path / "boundary.vcf"
+    path.write_text(
+        "##fileformat=VCFv4.2\n"
+        '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n'
+        '##FORMAT=<ID=DS,Number=1,Type=Float,Description="Dosage">\n'
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tA\tB\tC\tD\tE\n"
+        "1\t1\tminor_alt\tA\tC\t.\tPASS\t.\tGT:DS\t0/1:1\t0/0:0\t0/0:0\t0/0:0\t0/0:0\n"
+        "1\t2\tminor_ref\tA\tC\t.\tPASS\t.\tGT:DS\t0/1:1\t1/1:2\t1/1:2\t1/1:2\t1/1:2\n"
+    )
+    dataset = genoio.vcf(path)
+    boundary = genoio.maf(min=0.1) & genoio.maf(max=0.1)
+    for predicate in (boundary, boundary | genoio.chrom("2")):
+        _, variants = dataset.read(dosage=dosage, variants=predicate, return_variants=True)
+        assert variants["id"].to_list() == ["minor_alt", "minor_ref"]
+        with dataset.iter_blocks(1, dosage=dosage, variants=predicate, return_variants=True) as blocks:
+            assert [frame["id"].item() for _, frame in blocks] == ["minor_alt", "minor_ref"]
+
+    for predicate in (genoio.maf(min=np.nextafter(0.1, 1.0)), genoio.maf(max=np.nextafter(0.1, 0.0))):
+        assert dataset.read(dosage=dosage, variants=predicate).shape == (5, 0)
+
+
+def test_snp_filter_requires_a_single_base_substitution(tmp_path):
+    import genoio
+
+    path = tmp_path / "snp.vcf"
+    path.write_text(
+        "##fileformat=VCFv4.3\n"
+        '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n'
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\n"
+        "1\t1\tlowercase\ta\tc\t.\tPASS\t.\tGT\t0/1\n"
+        "1\t2\tspanning\tA\t*\t.\tPASS\t.\tGT\t0/1\n"
+        "1\t3\tunknown_ref\tN\tA\t.\tPASS\t.\tGT\t0/1\n"
+        "1\t4\tmulti\tT\tC,G\t.\tPASS\t.\tGT\t0/1\n"
+        "1\t5\tuppercase\tG\tT\t.\tPASS\t.\tGT\t1/1\n"
+    )
+    dataset = genoio.vcf(path)
+    expected = ["lowercase", "uppercase"]
+    matrix, variants = dataset.read(variants=genoio.snp(), return_variants=True)
+    assert variants["id"].to_list() == expected
+    np.testing.assert_array_equal(matrix, [[1, 2]])
+    with dataset.iter_blocks(1, variants=genoio.snp(), return_variants=True) as blocks:
+        assert [frame["id"].item() for _, frame in blocks] == expected

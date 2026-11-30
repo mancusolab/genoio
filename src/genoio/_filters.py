@@ -140,7 +140,7 @@ def region(value: str) -> FilterExpr:
 
 
 def snp() -> FilterExpr:
-    r"""Keep single-nucleotide variants with one REF and one ALT base.
+    r"""Keep biallelic substitutions between distinct A, C, G, or T bases, ignoring case.
 
     **Returns:**
 

@@ -86,7 +86,7 @@ fn scan_selected_ds_tokens(
         sample_fields,
         key_index,
         source_indices,
-        "sample is missing DS value",
+        omitted_ds_token,
         emit,
     )
     .map_err(|error| match error {
@@ -96,6 +96,16 @@ fn scan_selected_ds_tokens(
         ),
         FormatScanError::Emit(error) => error,
     })
+}
+
+/// A sample can omit trailing FORMAT values. Empty fields are malformed.
+#[cold]
+fn omitted_ds_token(sample: &[u8]) -> std::result::Result<&'static [u8], &'static str> {
+    if sample.split(|&b| b == b':').any(|field| field.is_empty()) {
+        Err("sample is missing DS value")
+    } else {
+        Ok(b".")
+    }
 }
 
 fn parse_ds_token(path: &Path, record_name: &str, token: &[u8]) -> Result<DsCall> {

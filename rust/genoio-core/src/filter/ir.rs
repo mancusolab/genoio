@@ -80,7 +80,7 @@ pub(super) fn required_string_set(
     }
 }
 
-pub(super) fn optional_rate(params: &Value, key: &str) -> Result<Option<f32>, GenoioError> {
+pub(super) fn optional_rate(params: &Value, key: &str) -> Result<Option<f64>, GenoioError> {
     match params_object(params)?.get(key) {
         Some(value) => Ok(Some(value_to_rate(key, value)?)),
         None => Ok(None),
@@ -89,7 +89,7 @@ pub(super) fn optional_rate(params: &Value, key: &str) -> Result<Option<f32>, Ge
 
 pub(super) fn required_rate(params: &Value, key: &str) -> Result<f32, GenoioError> {
     match optional_rate(params, key)? {
-        Some(value) => Ok(value),
+        Some(value) => Ok(value as f32),
         None => Err(GenoioError::invalid_source(
             "<filter>",
             format!("predicate parameter {key:?} is required"),
@@ -203,7 +203,7 @@ fn params_object(params: &Value) -> Result<&serde_json::Map<String, Value>, Geno
     }
 }
 
-fn value_to_rate(key: &str, value: &Value) -> Result<f32, GenoioError> {
+fn value_to_rate(key: &str, value: &Value) -> Result<f64, GenoioError> {
     let Some(number) = value.as_f64() else {
         return Err(GenoioError::invalid_source(
             "<filter>",
@@ -216,5 +216,5 @@ fn value_to_rate(key: &str, value: &Value) -> Result<f32, GenoioError> {
             format!("predicate parameter {key:?} must be between 0 and 1"),
         ));
     }
-    Ok(number as f32)
+    Ok(number)
 }

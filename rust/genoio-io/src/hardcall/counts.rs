@@ -148,7 +148,7 @@ impl HardcallCounts {
             && max.is_none_or(|threshold| mac <= threshold))
     }
 
-    fn maf_in_range(self, min: Option<f32>, max: Option<f32>) -> Result<bool> {
+    fn maf_in_range(self, min: Option<f64>, max: Option<f64>) -> Result<bool> {
         let Some(mac) = self.minor_allele_count()? else {
             return Ok(false);
         };
@@ -156,8 +156,8 @@ impl HardcallCounts {
             GenoioError::invalid_source("<filter>", "allele count exceeds supported metadata range")
         })?;
         let maf = f64::from(mac) / called_alleles as f64;
-        Ok(min.is_none_or(|threshold| maf >= f64::from(threshold))
-            && max.is_none_or(|threshold| maf <= f64::from(threshold)))
+        Ok(min.is_none_or(|threshold| maf >= threshold)
+            && max.is_none_or(|threshold| maf <= threshold))
     }
 
     pub(crate) fn variant_stats(self) -> Result<VariantStats> {

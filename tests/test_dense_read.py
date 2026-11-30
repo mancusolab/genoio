@@ -517,6 +517,43 @@ def test_dense_vcf_dosage_missing_policy_raise_rejects_missing_ds(tmp_path):
         dataset.read(dosage="dosage", missing="raise")
 
 
+@pytest.mark.parametrize("short_sample", ["0/0", "."])
+def test_omitted_trailing_vcf_dosage_matches_explicit_missing(tmp_path, short_sample):
+    import genoio
+
+    explicit = write_ds_vcf(tmp_path)
+    short = tmp_path / "omitted.vcf"
+    short.write_text(explicit.read_text().replace("0/0:.", short_sample))
+    reference = genoio.vcf(explicit)
+    dataset = genoio.vcf(short)
+    for missing in ("nan", "impute"):
+        expected = reference.read(dosage="dosage", missing=missing)
+        np.testing.assert_array_equal(dataset.read(dosage="dosage", missing=missing), expected)
+        with dataset.iter_blocks(1, dosage="dosage", missing=missing) as blocks:
+            np.testing.assert_array_equal(np.concatenate(list(blocks), axis=1), expected)
+
+    with pytest.raises(genoio.MissingDataError):
+        dataset.read(dosage="dosage", missing="raise")
+    with dataset.iter_blocks(1, dosage="dosage", missing="raise") as blocks:
+        next(blocks)
+        with pytest.raises(genoio.MissingDataError):
+            next(blocks)
+    np.testing.assert_array_equal(
+        dataset.read(dosage="dosage", missing="raise", samples=["S1", "S3"]),
+        reference.read(dosage="dosage", missing="raise", samples=["S1", "S3"]),
+    )
+
+
+@pytest.mark.parametrize("invalid_sample", ["0/0:", ""])
+def test_empty_vcf_dosage_token_or_sample_is_invalid(tmp_path, invalid_sample):
+    import genoio
+
+    path = write_ds_vcf(tmp_path)
+    path.write_text(path.read_text().replace("0/0:.", invalid_sample))
+    with pytest.raises(genoio.InvalidSourceError):
+        genoio.vcf(path).read(dosage="dosage")
+
+
 def test_dense_vcf_dosage_requires_ds_field_without_gt_fallback(tmp_path):
     import genoio
 

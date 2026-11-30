@@ -22,7 +22,7 @@ pub(super) fn scan_selected_format_tokens<E>(
     sample_fields: &[u8],
     key_index: usize,
     source_indices: &[usize],
-    missing_value_error: &'static str,
+    omitted_token: impl Fn(&[u8]) -> std::result::Result<&'static [u8], &'static str>,
     emit: &mut impl FnMut(&[u8]) -> std::result::Result<(), E>,
 ) -> std::result::Result<(), FormatScanError<E>> {
     let Some(format_end) = sample_fields.iter().position(|&b| b == b'\t') else {
@@ -43,8 +43,11 @@ pub(super) fn scan_selected_format_tokens<E>(
         }
         let field_end = next_delimiter(sample_fields, field_start, b'\t');
         if sample_index == target_index {
-            let token = nth_colon_field(&sample_fields[field_start..field_end], key_index)
-                .ok_or(FormatScanError::Scan(missing_value_error))?;
+            let sample = &sample_fields[field_start..field_end];
+            let token = match nth_colon_field(sample, key_index) {
+                Some(token) => token,
+                None => omitted_token(sample).map_err(FormatScanError::Scan)?,
+            };
             emit(token).map_err(FormatScanError::Emit)?;
             selected_index += 1;
         }
@@ -99,7 +102,7 @@ mod tests {
             b"DP:DS\t9:0.0\t8:1.0\t7:2.0\t6:.",
             1,
             &[1, 3],
-            "sample is missing DS value",
+            |_| Ok(b"."),
             &mut |token| {
                 tokens.push(token.to_vec());
                 Ok::<(), &'static str>(())
@@ -113,14 +116,14 @@ mod tests {
     #[test]
     fn scan_selected_format_tokens_reports_missing_key_value() {
         let error = scan_selected_format_tokens(
-            b"GT:DS\t0/1",
+            b"DP:GT\t9",
             1,
             &[0],
-            "sample is missing DS value",
+            |_| Err("sample is missing GT value"),
             &mut |_token| Ok::<(), &'static str>(()),
         )
         .expect_err("short sample field should fail");
 
-        assert_eq!(error, FormatScanError::Scan("sample is missing DS value"));
+        assert_eq!(error, FormatScanError::Scan("sample is missing GT value"));
     }
 }

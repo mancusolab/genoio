@@ -19,7 +19,7 @@ pub enum GenotypeFilterPlan {
     /// Retain variants with minor allele count within a closed range.
     MacRange { min: Option<u32>, max: Option<u32> },
     /// Retain variants with minor allele frequency within a closed range.
-    MafRange { min: Option<f32>, max: Option<f32> },
+    MafRange { min: Option<f64>, max: Option<f64> },
     /// Retain variants with missing rate no greater than `max`.
     MissingRateMax { max: f32 },
     /// Retain variants satisfying a conjunction of simple genotype predicates.
@@ -35,9 +35,9 @@ pub struct GenotypeFilterConjunction {
     /// Inclusive upper bound for minor allele count.
     pub mac_max: Option<u32>,
     /// Inclusive lower bound for minor allele frequency.
-    pub maf_min: Option<f32>,
+    pub maf_min: Option<f64>,
     /// Inclusive upper bound for minor allele frequency.
-    pub maf_max: Option<f32>,
+    pub maf_max: Option<f64>,
     /// Inclusive upper bound for missing-call rate.
     pub missing_rate_max: Option<f32>,
 }
@@ -134,9 +134,8 @@ fn mac_in_range(stats: &VariantStats, min: Option<u32>, max: Option<u32>) -> boo
     })
 }
 
-fn maf_in_range(stats: &VariantStats, min: Option<f32>, max: Option<f32>) -> bool {
+fn maf_in_range(stats: &VariantStats, min: Option<f64>, max: Option<f64>) -> bool {
     stats.maf.is_some_and(|maf| {
-        min.is_none_or(|threshold| maf >= f64::from(threshold))
-            && max.is_none_or(|threshold| maf <= f64::from(threshold))
+        min.is_none_or(|threshold| maf >= threshold) && max.is_none_or(|threshold| maf <= threshold)
     })
 }

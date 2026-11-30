@@ -155,8 +155,8 @@ pub fn variant_stats_from_counts(
         })?;
     let called_alleles = 2_u64 * u64::from(n_called);
     let af = allele_count as f64 / called_alleles as f64;
-    let maf = af.min(1.0 - af);
     let mac = allele_count.min(called_alleles - allele_count);
+    let maf = mac as f64 / called_alleles as f64;
     let mac = u32::try_from(mac).map_err(|_| {
         GenoioError::invalid_source(
             "<filter>",
@@ -221,8 +221,8 @@ fn variant_stats_from_dosage_count(
         ));
     }
     let af = allele_count / called_alleles;
-    let maf = af.min(1.0 - af);
     let mac = allele_count.min(called_alleles - allele_count);
+    let maf = mac / called_alleles;
     Ok(VariantStats {
         af: Some(af),
         maf: Some(maf),

@@ -416,7 +416,7 @@ fn scan_selected_gt_tokens(
         sample_fields,
         gt_index,
         source_indices,
-        "sample is missing GT value",
+        |_| Err("sample is missing GT value"),
         emit,
     )
     .map_err(|error| match error {

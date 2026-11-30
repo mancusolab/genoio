@@ -114,7 +114,7 @@ impl DosageFilterCounts {
             && max.is_none_or(|threshold| mac <= f64::from(threshold)))
     }
 
-    fn maf_in_range(self, min: Option<f32>, max: Option<f32>) -> Result<bool> {
+    fn maf_in_range(self, min: Option<f64>, max: Option<f64>) -> Result<bool> {
         let Some(mac) = self.minor_allele_count()? else {
             return Ok(false);
         };
@@ -122,8 +122,8 @@ impl DosageFilterCounts {
             return Ok(false);
         };
         let maf = mac / called_alleles;
-        Ok(min.is_none_or(|threshold| maf >= f64::from(threshold))
-            && max.is_none_or(|threshold| maf <= f64::from(threshold)))
+        Ok(min.is_none_or(|threshold| maf >= threshold)
+            && max.is_none_or(|threshold| maf <= threshold))
     }
 }
 
