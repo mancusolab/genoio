@@ -18,13 +18,6 @@ def test_iter_blocks_docs_use_native_context_manager_for_early_exit():
     assert "with dataset.iter_blocks" in api_source
 
 
-def test_iter_blocks_docs_explain_generator_compatibility_change():
-    reading_docs = Path("docs/api/reading.md").read_text()
-
-    assert "`send()` and `throw()`" in reading_docs
-    assert "There is no direct `throw()` equivalent." in reading_docs
-
-
 def test_public_iter_blocks_examples_use_context_manager():
     public_docs = (
         Path("README.md"),

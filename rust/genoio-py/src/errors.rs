@@ -70,7 +70,15 @@ mod tests {
     use genoio_core::GenoioError;
     use pyo3::Python;
 
-    use super::{catch_internal_panic, run_without_gil, RustInternalError};
+    use super::{catch_internal_panic, genoio_error_to_py, run_without_gil, RustInternalError};
+
+    #[test]
+    fn internal_contract_errors_map_to_rust_internal_error() {
+        Python::attach(|py| {
+            let error = genoio_error_to_py(GenoioError::internal_contract("unexpected row count"));
+            assert!(error.is_instance_of::<RustInternalError>(py));
+        });
+    }
 
     #[test]
     fn pbr_rust_panic_001_catch_internal_panic_maps_to_rust_internal_error() {
