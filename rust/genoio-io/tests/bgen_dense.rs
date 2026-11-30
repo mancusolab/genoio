@@ -467,8 +467,9 @@ fn write_bgen_index(path: &Path, rows: &[(&str, u32, &str, &str, &str, u64, u64)
                     rsid,
                     allele1,
                     allele2,
-                    file_start_position,
-                    size_in_bytes
+                    i64::try_from(file_start_position)
+                        .expect("fixture offset should fit SQLite INTEGER"),
+                    i64::try_from(size_in_bytes).expect("fixture size should fit SQLite INTEGER")
                 ],
             )
             .expect("bgen index row should insert");
