@@ -21,7 +21,7 @@ pub enum GenotypeFilterPlan {
     /// Retain variants with minor allele frequency within a closed range.
     MafRange { min: Option<f64>, max: Option<f64> },
     /// Retain variants with missing rate no greater than `max`.
-    MissingRateMax { max: f32 },
+    MissingRateMax { max: f64 },
     /// Retain variants satisfying a conjunction of simple genotype predicates.
     Conjunction(GenotypeFilterConjunction),
 }
@@ -39,7 +39,7 @@ pub struct GenotypeFilterConjunction {
     /// Inclusive upper bound for minor allele frequency.
     pub maf_max: Option<f64>,
     /// Inclusive upper bound for missing-call rate.
-    pub missing_rate_max: Option<f32>,
+    pub missing_rate_max: Option<f64>,
 }
 
 impl GenotypeFilterPlan {
@@ -49,7 +49,7 @@ impl GenotypeFilterPlan {
             Self::Polymorphic => Some(stats.polymorphic),
             Self::MacRange { min, max } => Some(mac_in_range(stats, min, max)),
             Self::MafRange { min, max } => Some(maf_in_range(stats, min, max)),
-            Self::MissingRateMax { max } => Some(stats.missing_rate <= f64::from(max)),
+            Self::MissingRateMax { max } => Some(stats.missing_rate <= max),
             Self::Conjunction(plan) => Some(plan.evaluate_stats(stats)),
         }
     }
@@ -119,7 +119,7 @@ impl GenotypeFilterConjunction {
         }
         if self
             .missing_rate_max
-            .is_some_and(|max| stats.missing_rate > f64::from(max))
+            .is_some_and(|max| stats.missing_rate > max)
         {
             return false;
         }

@@ -4,6 +4,7 @@
 use std::io::{self, BufRead, Read};
 use std::path::PathBuf;
 
+use super::record::TextRecord;
 use genoio_core::{
     append_sparse_column, reject_sparse_missing, DenseDiagnostics, DenseGenotypeMatrix,
     DenseSampleSelection, GenoioError, RegionPredicate, SampleMetadataBuffers,
@@ -311,7 +312,7 @@ pub(crate) struct SequentialTextVcfSession<R> {
     return_variants: bool,
     mode: TextVcfMode,
     region: Option<RegionPredicate>,
-    record: noodles::Record,
+    record: TextRecord,
     gt_decoded: GtDecodeBuffers,
     ds_decoded: DsDecodeBuffers,
     haplotype_dense_decoded: HaplotypeDenseDecodeBuffers,
@@ -348,7 +349,7 @@ impl<R: BufRead> SequentialTextVcfSession<R> {
             return_variants: options.return_variants,
             mode,
             region,
-            record: noodles::Record::default(),
+            record: TextRecord::default(),
             gt_decoded: GtDecodeBuffers::with_capacity(n_samples),
             ds_decoded: DsDecodeBuffers::with_capacity(n_samples),
             haplotype_dense_decoded: HaplotypeDenseDecodeBuffers::with_capacity(n_samples),
@@ -769,9 +770,12 @@ impl<R: BufRead> SequentialTextVcfSession<R> {
     }
 
     fn read_next_record(&mut self) -> Result<bool> {
-        let read = self.reader.read_record(&mut self.record).map_err(|error| {
-            GenoioError::invalid_source(&self.path, format!("text VCF record error: {error}"))
-        })?;
+        let read = self
+            .record
+            .read_from(self.reader.get_mut())
+            .map_err(|error| {
+                GenoioError::invalid_source(&self.path, format!("text VCF record error: {error}"))
+            })?;
         if read == 0 {
             self.eof = true;
             return Ok(false);

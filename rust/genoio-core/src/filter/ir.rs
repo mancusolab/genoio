@@ -87,9 +87,9 @@ pub(super) fn optional_rate(params: &Value, key: &str) -> Result<Option<f64>, Ge
     }
 }
 
-pub(super) fn required_rate(params: &Value, key: &str) -> Result<f32, GenoioError> {
+pub(super) fn required_rate(params: &Value, key: &str) -> Result<f64, GenoioError> {
     match optional_rate(params, key)? {
-        Some(value) => Ok(value as f32),
+        Some(value) => Ok(value),
         None => Err(GenoioError::invalid_source(
             "<filter>",
             format!("predicate parameter {key:?} is required"),
@@ -97,10 +97,10 @@ pub(super) fn required_rate(params: &Value, key: &str) -> Result<f32, GenoioErro
     }
 }
 
-pub(super) fn optional_nonnegative_f32(
+pub(super) fn optional_nonnegative_f64(
     params: &Value,
     key: &str,
-) -> Result<Option<f32>, GenoioError> {
+) -> Result<Option<f64>, GenoioError> {
     let Some(value) = params.get(key) else {
         return Ok(None);
     };
@@ -116,7 +116,7 @@ pub(super) fn optional_nonnegative_f32(
             format!("{key} must be a non-negative finite number"),
         ));
     }
-    Ok(Some(number as f32))
+    Ok(Some(number))
 }
 
 pub(super) fn optional_u32(params: &Value, key: &str) -> Result<Option<u32>, GenoioError> {

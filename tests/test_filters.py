@@ -614,3 +614,91 @@ def test_snp_filter_requires_a_single_base_substitution(tmp_path):
     np.testing.assert_array_equal(matrix, [[1, 2]])
     with dataset.iter_blocks(1, variants=genoio.snp(), return_variants=True) as blocks:
         assert [frame["id"].item() for _, frame in blocks] == expected
+
+
+@pytest.mark.parametrize(
+    ("make_filter", "observed", "toward_exclusion"),
+    [
+        pytest.param(lambda g, x: g.maf(min=x), 1 / 6, 1.0, id="maf-min"),
+        pytest.param(lambda g, x: g.maf(max=x), 1 / 6, 0.0, id="maf-max"),
+        pytest.param(lambda g, x: g.missing_rate(max=x), 0.7, 0.0, id="missing-rate"),
+        pytest.param(lambda g, x: g.qual(min=x), 30.0, np.inf, id="qual-min"),
+        pytest.param(lambda g, x: g.qual(max=x), 30.0, 0.0, id="qual-max"),
+    ],
+)
+@pytest.mark.parametrize("dosage", ["hardcall", "dosage"])
+def test_float_filter_cutoffs_retain_full_precision(tmp_path, make_filter, observed, toward_exclusion, dosage):
+    import genoio
+
+    path = tmp_path / "cutoffs.vcf"
+    # Seven missing calls, one alternate allele among the six called alleles.
+    calls = ["./.:."] * 7 + ["0/1:1", "0/0:0", "0/0:0"]
+    path.write_text(
+        "##fileformat=VCFv4.2\n"
+        '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n'
+        '##FORMAT=<ID=DS,Number=1,Type=Float,Description="Dosage">\n'
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t"
+        + "\t".join(f"S{i}" for i in range(len(calls)))
+        + "\n1\t1\tv\tA\tC\t30\tPASS\t.\tGT:DS\t"
+        + "\t".join(calls)
+        + "\n"
+    )
+    dataset = genoio.vcf(path)
+    for cutoff, count in ((observed, 1), (np.nextafter(observed, toward_exclusion), 0)):
+        predicate = make_filter(genoio, cutoff)
+        for expr in (predicate, predicate & genoio.polymorphic(), predicate | genoio.chrom("2")):
+            assert dataset.read(variants=expr, dosage=dosage).shape == (10, count)
+            with dataset.iter_blocks(1, variants=expr, dosage=dosage) as blocks:
+                assert sum(block.shape[1] for block in blocks) == count
+
+
+@pytest.mark.parametrize(
+    "source_format",
+    [
+        "vcf",
+        "pvar",
+        pytest.param("bcf", marks=pytest.mark.skipif(not shutil.which("bcftools"), reason="uses bcftools")),
+    ],
+)
+def test_decimal_qual_is_inclusive_at_source_precision(tmp_path, source_format):
+    import genoio
+
+    stored_qual = 30.1
+    if source_format in {"vcf", "bcf"}:
+        path = write_filter_vcf(tmp_path)
+        path.write_text(path.read_text().replace("\t30\tPASS", "\t30.1\tPASS"))
+        if source_format == "bcf":
+            bcf = path.with_suffix(".bcf")
+            subprocess.run(["bcftools", "view", "-Ob", "-o", str(bcf), str(path)], check=True)
+            path = bcf
+            stored_qual = float(np.float32(30.1))
+        dataset = genoio.vcf(path)
+    else:
+        prefix = write_fixed_width_plink2(tmp_path)
+        path = prefix.with_suffix(".pvar")
+        path.write_text(path.read_text().replace("rs1 A G 30", "rs1 A G 30.1"))
+        dataset = genoio.pfile(prefix)
+
+    for cutoff in {30.1, stored_qual, np.nextafter(stored_qual, 0.0), np.nextafter(stored_qual, np.inf)}:
+        predicate = genoio.qual(min=cutoff, max=cutoff)
+        expected = ["rs1"] if cutoff == stored_qual else []
+        _, variants = dataset.read(variants=predicate, return_variants=True)
+        assert variants["id"].to_list() == expected
+        with dataset.iter_blocks(1, variants=predicate, return_variants=True) as blocks:
+            assert [v["id"].item() for _, v in blocks] == expected
+
+
+def test_dosage_maf_filter_uses_decoded_float32_values(tmp_path):
+    import genoio
+
+    path = tmp_path / "dosage.vcf"
+    path.write_text(
+        "##fileformat=VCFv4.3\n"
+        '##FORMAT=<ID=DS,Number=1,Type=Float,Description="Dosage">\n'
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\n"
+        "1\t1\tv\tA\tC\t.\tPASS\t.\tDS\t0.2\n"
+    )
+    dataset = genoio.vcf(path)
+    decoded_maf = float(np.float32(0.2)) / 2
+    assert dataset.read(dosage="dosage", variants=genoio.maf(max=0.1)).shape == (1, 0)
+    assert dataset.read(dosage="dosage", variants=genoio.maf(max=decoded_maf)).shape == (1, 1)

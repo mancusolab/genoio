@@ -14,6 +14,13 @@ or deployment operation; it is not a dry run.
 
 ## Prepare the release commit
 
+### Note for the next release
+
+For direct Rust consumers, QUAL values and the MAF and missing-rate filter
+bounds in `genoio-core` now use `f64`.
+
+### Version and verification
+
 Start from a clean `main` branch with passing CI and Build workflows. Update the
 version in these files:
 

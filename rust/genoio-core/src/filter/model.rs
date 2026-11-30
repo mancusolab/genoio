@@ -70,7 +70,7 @@ pub trait VariantMetadataView {
     }
 
     /// Source quality score when the metadata format exposes one.
-    fn qual(&self) -> Option<f32> {
+    fn qual(&self) -> Option<f64> {
         None
     }
 
@@ -141,7 +141,7 @@ impl VariantMetadataView for VariantRecord {
         self.flipped
     }
 
-    fn qual(&self) -> Option<f32> {
+    fn qual(&self) -> Option<f64> {
         self.qual
     }
 

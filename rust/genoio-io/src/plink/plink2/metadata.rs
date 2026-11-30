@@ -523,11 +523,11 @@ fn parse_pvar_line(
     })
 }
 
-fn parse_optional_qual(path: &Path, line_number: usize, value: &str) -> Result<Option<f32>> {
+fn parse_optional_qual(path: &Path, line_number: usize, value: &str) -> Result<Option<f64>> {
     if value == "." {
         return Ok(None);
     }
-    let qual = value.parse::<f32>().map_err(|error| {
+    let qual = value.parse::<f64>().map_err(|error| {
         GenoioError::invalid_source(
             path,
             format!("pvar line {line_number} has invalid QUAL: {error}"),

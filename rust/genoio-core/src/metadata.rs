@@ -31,7 +31,7 @@ pub struct VariantRecord {
     pub source_a0: String,
     pub source_a1: String,
     pub flipped: bool,
-    pub qual: Option<f32>,
+    pub qual: Option<f64>,
     pub af: Option<f32>,
     pub maf: Option<f32>,
     pub mac: Option<u32>,
@@ -559,7 +559,7 @@ mod tests {
         alt_allele: Option<&'a str>,
         source_a0: &'a str,
         source_a1: &'a str,
-        qual: Option<f32>,
+        qual: Option<f64>,
     }
 
     impl VariantMetadataView for BorrowedVariantView<'_> {
@@ -599,7 +599,7 @@ mod tests {
             self.source_a1
         }
 
-        fn qual(&self) -> Option<f32> {
+        fn qual(&self) -> Option<f64> {
             self.qual
         }
     }

@@ -11,6 +11,7 @@
 use std::io::BufRead;
 use std::path::Path;
 
+use super::record::TextRecord;
 use genoio_core::{
     append_sparse_column, append_sparse_value, finish_sparse_column, reject_sparse_missing,
     should_flip_haplotype_to_minor_allele, DenseSampleSelection, GenoioError, RegionPredicate,
@@ -58,14 +59,14 @@ pub(super) fn read_sparse_records_with_metadata<R: BufRead>(
     let mut data = Vec::new();
     let mut variants = VariantMetadataSink::new(variant_sink_kind, variant_capacity);
     let mut retention = RetainedVariantState::new(variant_window);
-    let mut record = noodles::Record::default();
+    let mut record = TextRecord::default();
     let mut decoded = GtDecodeBuffers::with_capacity(source_indices.len());
 
     loop {
         if retention.window_is_satisfied() {
             break;
         }
-        if reader.read_record(&mut record).map_err(|error| {
+        if record.read_from(reader.get_mut()).map_err(|error| {
             GenoioError::invalid_source(path, format!("text VCF record error: {error}"))
         })? == 0
         {
@@ -165,7 +166,7 @@ pub(super) fn read_haplotype_sparse_records_with_metadata<R: BufRead>(
     let mut data = Vec::new();
     let mut variants = VariantMetadataSink::new(variant_sink_kind, variant_capacity);
     let mut retention = RetainedVariantState::new(variant_window);
-    let mut record = noodles::Record::default();
+    let mut record = TextRecord::default();
     let mut decoded = HaplotypeSparseDecodeBuffers::with_capacity(source_indices.len());
     let mut stats_decoded = GtDecodeBuffers::with_capacity(source_indices.len());
 
@@ -173,7 +174,7 @@ pub(super) fn read_haplotype_sparse_records_with_metadata<R: BufRead>(
         if retention.window_is_satisfied() {
             break;
         }
-        if reader.read_record(&mut record).map_err(|error| {
+        if record.read_from(reader.get_mut()).map_err(|error| {
             GenoioError::invalid_source(path, format!("text VCF record error: {error}"))
         })? == 0
         {

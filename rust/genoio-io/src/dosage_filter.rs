@@ -31,9 +31,7 @@ impl DosageFilterCounts {
             GenotypeFilterPlan::Polymorphic => Ok(Some(self.is_polymorphic()?)),
             GenotypeFilterPlan::MacRange { min, max } => Ok(Some(self.mac_in_range(min, max)?)),
             GenotypeFilterPlan::MafRange { min, max } => Ok(Some(self.maf_in_range(min, max)?)),
-            GenotypeFilterPlan::MissingRateMax { max } => {
-                Ok(Some(self.missing_rate()? <= f64::from(max)))
-            }
+            GenotypeFilterPlan::MissingRateMax { max } => Ok(Some(self.missing_rate()? <= max)),
             GenotypeFilterPlan::Conjunction(plan) => Ok(Some(self.evaluate_conjunction(plan)?)),
         }
     }
@@ -53,7 +51,7 @@ impl DosageFilterCounts {
             return Ok(false);
         }
         if let Some(max) = plan.missing_rate_max {
-            if self.missing_rate()? > f64::from(max) {
+            if self.missing_rate()? > max {
                 return Ok(false);
             }
         }

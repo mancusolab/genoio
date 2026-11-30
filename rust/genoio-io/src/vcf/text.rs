@@ -1,4 +1,4 @@
-//! Text VCF backend built on noodles lazy records.
+//! Text VCF backend with reusable record buffers.
 //!
 //! This module is intentionally conservative: it accelerates common text VCF
 //! scans while BCF uses a separate typed backend. Threaded compressed VCF reads
@@ -34,7 +34,7 @@ use self::header::read_sample_records_from_header;
 use self::output::TextDenseOutput;
 use self::record::{
     append_public_variant_metadata_from_text_record, prepare_text_candidate, PreparedTextCandidate,
-    TextCandidateAction, TextVariantView,
+    TextCandidateAction, TextRecord, TextVariantView,
 };
 use self::source::{
     ensure_text_indexed_vcf_supported, ensure_text_vcf_supported, open_compressed_reader,
@@ -1138,10 +1138,10 @@ fn read_metadata_records<R: BufRead>(
     let samples = read_sample_records_from_header(path, reader.get_mut())?;
     let mut variants = VariantMetadataBuffers::with_capacity(VCF_METADATA_INITIAL_VARIANT_CAPACITY);
     let mut has_phased_genotype_evidence = false;
-    let mut record = noodles::Record::default();
+    let mut record = TextRecord::default();
 
     loop {
-        if reader.read_record(&mut record).map_err(|error| {
+        if record.read_from(reader.get_mut()).map_err(|error| {
             GenoioError::invalid_source(path, format!("text VCF record error: {error}"))
         })? == 0
         {
@@ -1219,14 +1219,14 @@ fn read_dense_records_with_metadata<R: BufRead>(
     let mut output_variant_count = 0;
     let mut variants = VariantMetadataSink::new(variant_sink_kind, output_variant_capacity);
     let mut retention = RetainedVariantState::new(variant_window);
-    let mut record = noodles::Record::default();
+    let mut record = TextRecord::default();
     let mut decoded = GtDecodeBuffers::with_capacity(selection.source_indices.len());
 
     loop {
         if retention.window_is_satisfied() {
             break;
         }
-        if reader.read_record(&mut record).map_err(|error| {
+        if record.read_from(reader.get_mut()).map_err(|error| {
             GenoioError::invalid_source(path, format!("text VCF record error: {error}"))
         })? == 0
         {
@@ -1247,7 +1247,7 @@ fn read_dense_records_with_metadata<R: BufRead>(
             TextCandidateAction::Stop => break,
             TextCandidateAction::Decode(prepared) => prepared,
         };
-        // `record.samples()` borrows noodles' reusable record buffer, so the
+        // `record.samples()` borrows the reusable record buffer, so the
         // shared transition decodes selected GTs before the next read.
         let (variant, stats) = match process_text_gt_candidate(
             path,
@@ -1346,14 +1346,14 @@ fn read_dosage_dense_records_with_metadata<R: BufRead>(
     let mut output_variant_count = 0;
     let mut variants = VariantMetadataSink::new(variant_sink_kind, output_variant_capacity);
     let mut retention = RetainedVariantState::new(variant_window);
-    let mut record = noodles::Record::default();
+    let mut record = TextRecord::default();
     let mut decoded = DsDecodeBuffers::with_capacity(selection.source_indices.len());
 
     loop {
         if retention.window_is_satisfied() {
             break;
         }
-        if reader.read_record(&mut record).map_err(|error| {
+        if record.read_from(reader.get_mut()).map_err(|error| {
             GenoioError::invalid_source(path, format!("text VCF record error: {error}"))
         })? == 0
         {
@@ -1469,7 +1469,7 @@ fn read_haplotype_dense_records_with_metadata<R: std::io::BufRead>(
     let mut variants = VariantMetadataSink::new(variant_sink_kind, output_variant_capacity);
     let mut output_variant_count = 0;
     let mut retention = RetainedVariantState::new(variant_window);
-    let mut record = noodles::Record::default();
+    let mut record = TextRecord::default();
     let mut decoded = HaplotypeDenseDecodeBuffers::with_capacity(source_indices.len());
     let mut stats_decoded = GtDecodeBuffers::with_capacity(source_indices.len());
 
@@ -1477,7 +1477,7 @@ fn read_haplotype_dense_records_with_metadata<R: std::io::BufRead>(
         if retention.window_is_satisfied() {
             break;
         }
-        if reader.read_record(&mut record).map_err(|error| {
+        if record.read_from(reader.get_mut()).map_err(|error| {
             GenoioError::invalid_source(path, format!("text VCF record error: {error}"))
         })? == 0
         {
@@ -1598,7 +1598,7 @@ enum DecodedTextCandidate<'a> {
 )]
 fn process_text_gt_candidate<'a>(
     path: &Path,
-    record: &'a noodles::Record,
+    record: &'a TextRecord,
     source_indices: &[usize],
     prepared: PreparedTextCandidate<'a>,
     variant_filter: Option<&VariantFilter>,
@@ -1647,7 +1647,7 @@ fn process_text_gt_candidate<'a>(
 )]
 fn process_text_ds_candidate<'a>(
     path: &Path,
-    record: &'a noodles::Record,
+    record: &'a TextRecord,
     source_indices: &[usize],
     prepared: PreparedTextCandidate<'a>,
     variant_filter: Option<&VariantFilter>,
@@ -1698,9 +1698,9 @@ mod tests {
         let path = Path::new("fixture.vcf");
         let mut reader =
             noodles::io::Reader::new(Cursor::new(b"1\t42\trs1\tA\tG\t.\tPASS\t.\tGT\t0/1\n"));
-        let mut record = noodles::Record::default();
-        reader
-            .read_record(&mut record)
+        let mut record = TextRecord::default();
+        record
+            .read_from(reader.get_mut())
             .expect("text VCF record should parse");
         let mut retention = RetainedVariantState::new(None);
         let mut diagnostics = genoio_core::DenseDiagnostics::default();

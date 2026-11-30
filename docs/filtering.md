@@ -45,6 +45,15 @@ survive the metadata part of the expression. For common genotype-stat filters,
 the Rust reader can often evaluate a backend-specific filter plan from native
 counts or packed genotypes instead of building full variant statistics first.
 
+Text VCF and PVAR readers parse decimal QUAL scores as `float64` for filtering.
+BCF filters compare the `float32` score stored in the binary record.
+
+For dosage reads, `maf()`, `mac()`, and `polymorphic()` use the decoded
+`float32` dosages. Counts are accumulated in `float64`. For example, one
+diploid sample with text dosage `0.2` decodes to approximately
+`0.20000000298`, so its MAF exceeds the inclusive cutoff `maf(max=0.1)`.
+The output matrix dtype is applied after filtering.
+
 !!! tip "Combine metadata and genotype filters"
     `region("22:20000000-21000000") & qual(min=20) & maf(max=0.05)` lets the
     reader narrow the candidate set before evaluating MAF. You do not need to

@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::{GenoioError, VariantRecord};
 
 use super::ir::{
-    expect_no_params, optional_nonnegative_f32, optional_rate, optional_u32, parse_region,
+    expect_no_params, optional_nonnegative_f64, optional_rate, optional_u32, parse_region,
     required_rate, required_string, required_string_set, validate_range, RawExpr,
 };
 use super::model::{PartialFilterDecision, RegionPredicate, VariantMetadataView, VariantStats};
@@ -57,10 +57,10 @@ enum Predicate {
     IdIn(BTreeSet<String>),
     Snp,
     Biallelic,
-    Qual { min: Option<f32>, max: Option<f32> },
+    Qual { min: Option<f64>, max: Option<f64> },
     Maf { min: Option<f64>, max: Option<f64> },
     Mac { min: Option<u32>, max: Option<u32> },
-    MissingRate { max: f32 },
+    MissingRate { max: f64 },
     Polymorphic,
 }
 
@@ -523,8 +523,8 @@ impl Predicate {
                 Ok(Self::Biallelic)
             }
             "qual" => {
-                let min = optional_nonnegative_f32(&params, "min")?;
-                let max = optional_nonnegative_f32(&params, "max")?;
+                let min = optional_nonnegative_f64(&params, "min")?;
+                let max = optional_nonnegative_f64(&params, "max")?;
                 validate_range("qual", min, max)?;
                 Ok(Self::Qual { min, max })
             }

@@ -7,8 +7,8 @@
 
 use std::path::Path;
 
+use super::record::TextRecord;
 use genoio_core::{GenoioError, VariantStats};
-use noodles_vcf as noodles;
 
 use crate::error::Result;
 use crate::hardcall::HardcallCounts;
@@ -169,14 +169,14 @@ pub(super) enum GtStatsMode {
 
 pub(super) fn decode_gt_record(
     path: &Path,
-    record: &noodles::Record,
+    record: &TextRecord,
     source_indices: &[usize],
     stats_mode: GtStatsMode,
     output: &mut GtDecodeBuffers,
 ) -> Result<()> {
     output.clear();
     let samples = record.samples();
-    let sample_fields = samples.as_ref().as_bytes();
+    let sample_fields = samples.as_bytes();
     let record_location = || format_record_location(record);
     let gt_index = gt_key_index(sample_fields).ok_or_else(|| {
         GenoioError::invalid_source(
@@ -220,9 +220,9 @@ pub(super) fn decode_gt_record(
     Ok(())
 }
 
-pub(super) fn text_record_has_phased_genotype(record: &noodles::Record) -> bool {
+pub(super) fn text_record_has_phased_genotype(record: &TextRecord) -> bool {
     let samples = record.samples();
-    let sample_fields = samples.as_ref().as_bytes();
+    let sample_fields = samples.as_bytes();
     let Some(gt_index) = gt_key_index(sample_fields) else {
         return false;
     };
@@ -251,7 +251,7 @@ pub(super) fn text_record_has_phased_genotype(record: &noodles::Record) -> bool 
 
 pub(super) fn decode_phased_gt_sparse_record(
     path: &Path,
-    record: &noodles::Record,
+    record: &TextRecord,
     source_indices: &[usize],
     stats_mode: GtStatsMode,
     output: &mut HaplotypeSparseDecodeBuffers,
@@ -269,7 +269,7 @@ pub(super) fn decode_phased_gt_sparse_record(
 
 pub(super) fn decode_phased_gt_dense_record(
     path: &Path,
-    record: &noodles::Record,
+    record: &TextRecord,
     source_indices: &[usize],
     stats_mode: GtStatsMode,
     output: &mut HaplotypeDenseDecodeBuffers,
@@ -287,13 +287,13 @@ pub(super) fn decode_phased_gt_dense_record(
 
 fn decode_selected_phased_gt_record(
     path: &Path,
-    record: &noodles::Record,
+    record: &TextRecord,
     source_indices: &[usize],
     stats_mode: GtStatsMode,
     emit: &mut impl FnMut(usize, HaplotypeCall),
 ) -> Result<Option<VariantStats>> {
     let samples = record.samples();
-    let sample_fields = samples.as_ref().as_bytes();
+    let sample_fields = samples.as_bytes();
     let record_location = || format_record_location(record);
     let gt_index = gt_key_index(sample_fields).ok_or_else(|| {
         GenoioError::invalid_source(
@@ -348,20 +348,8 @@ fn gt_error(path: &Path, record_location: &str, reason: &str) -> GenoioError {
     )
 }
 
-fn format_record_location(record: &noodles::Record) -> String {
-    format!(
-        "{}:{}",
-        record.reference_sequence_name(),
-        record_pos(record)
-    )
-}
-
-fn record_pos(record: &noodles::Record) -> usize {
-    record
-        .variant_start()
-        .and_then(|result| result.ok())
-        .map(|pos| pos.get())
-        .unwrap_or_default()
+fn format_record_location(record: &TextRecord) -> String {
+    format!("{}:{}", record.field(0), record.field(1))
 }
 
 fn gt_key_index(sample_fields: &[u8]) -> Option<usize> {

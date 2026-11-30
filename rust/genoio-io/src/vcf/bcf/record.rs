@@ -26,7 +26,7 @@ pub(super) struct BcfVariantView<'a> {
     ref_allele: bcf::record::ReferenceBases<'a>,
     alternate_bases: bcf::record::AlternateBases<'a>,
     multi_alt_allele: Option<String>,
-    qual: Option<f32>,
+    qual: Option<f64>,
 }
 
 pub(super) struct PreparedBcfCandidate<'a> {
@@ -76,7 +76,7 @@ impl VariantMetadataView for BcfVariantView<'_> {
         )
     }
 
-    fn qual(&self) -> Option<f32> {
+    fn qual(&self) -> Option<f64> {
         self.qual
     }
 }
@@ -113,7 +113,8 @@ pub(super) fn bcf_variant_view_from_record<'a>(
     let qual = record
         .quality_score()
         .map_err(|error| GenoioError::invalid_source(path, format!("bcf qual error: {error}")))?
-        .and_then(finite_qual);
+        .and_then(finite_qual)
+        .map(f64::from);
 
     Ok(BcfVariantView {
         chrom,

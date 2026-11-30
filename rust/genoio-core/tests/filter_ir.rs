@@ -27,7 +27,7 @@ struct BorrowedVariantView<'a> {
     a1: &'a str,
     ref_allele: Option<&'a str>,
     alt_allele: Option<&'a str>,
-    qual: Option<f32>,
+    qual: Option<f64>,
 }
 
 // Minimal parser-style view used to prove filter decisions do not depend on
@@ -61,7 +61,7 @@ impl genoio_core::VariantMetadataView for BorrowedVariantView<'_> {
         self.alt_allele
     }
 
-    fn qual(&self) -> Option<f32> {
+    fn qual(&self) -> Option<f64> {
         self.qual
     }
 }

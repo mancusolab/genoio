@@ -5,8 +5,8 @@
 
 use std::path::Path;
 
+use super::record::TextRecord;
 use genoio_core::GenoioError;
-use noodles_vcf as noodles;
 
 use crate::error::Result;
 
@@ -46,25 +46,25 @@ impl DsDecodeBuffers {
 
 pub(super) fn decode_ds_record(
     path: &Path,
-    record: &noodles::Record,
+    record: &TextRecord,
     source_indices: &[usize],
     output: &mut DsDecodeBuffers,
 ) -> Result<()> {
     output.clear();
     let samples = record.samples();
-    let sample_fields = samples.as_ref().as_bytes();
-    let record_name = first_record_id(record);
+    let sample_fields = samples.as_bytes();
+    let record_name = record.first_id();
     let ds_index = format_key_index(sample_fields, b"DS")
         .ok_or_else(|| GenoioError::unsupported("vcf dosage reads require FORMAT/DS values"))?;
 
     scan_selected_ds_tokens(
         path,
-        &record_name,
+        record_name,
         sample_fields,
         ds_index,
         source_indices,
         &mut |token| {
-            let call = parse_ds_token(path, &record_name, token)?;
+            let call = parse_ds_token(path, record_name, token)?;
             if call.is_missing {
                 output.missing_indices.push(output.values.len());
             }
@@ -145,16 +145,6 @@ fn parse_ds_token(path: &Path, record_name: &str, token: &[u8]) -> Result<DsCall
         value,
         is_missing: false,
     })
-}
-
-fn first_record_id(record: &noodles::Record) -> String {
-    let ids = record.ids();
-    let id = ids.as_ref();
-    if id.is_empty() {
-        ".".to_string()
-    } else {
-        id.split(';').next().unwrap_or(".").to_string()
-    }
 }
 
 struct DsCall {

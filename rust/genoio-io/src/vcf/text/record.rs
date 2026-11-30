@@ -1,9 +1,7 @@
-//! Convert noodles lazy records into genoio metadata records.
+//! Read text VCF rows and expose variant metadata for text VCF and BCF.
 //!
 //! The conversion keeps REF/ALT orientation, finite QUAL values, and concrete
 //! region checks in one place for text VCF and BCF callers.
-
-// pattern: Functional Core
 
 use std::path::Path;
 
@@ -16,19 +14,74 @@ use noodles_vcf as noodles;
 use crate::error::Result;
 use crate::retention::{MetadataRetentionAction, RetainedVariantState};
 
-use super::super::finite_qual;
+/// One reusable text VCF row. Borrowing its fields allows QUAL to be parsed directly as f64.
+#[derive(Default)]
+pub(super) struct TextRecord {
+    line: String,
+    // End offsets of CHROM through INFO. FORMAT and samples occupy the remainder.
+    ends: [usize; 8],
+}
 
-/// Borrowed metadata view over a noodles text VCF record.
+impl TextRecord {
+    pub(super) fn read_from(
+        &mut self,
+        reader: &mut impl std::io::BufRead,
+    ) -> std::io::Result<usize> {
+        self.line.clear();
+        let len = reader.read_line(&mut self.line)?;
+        if len == 0 {
+            return Ok(0);
+        }
+        if self.line.ends_with('\n') {
+            self.line.pop();
+            if self.line.ends_with('\r') {
+                self.line.pop();
+            }
+        }
+        let mut tabs = self.line.match_indices('\t').map(|(offset, _)| offset);
+        for end in &mut self.ends[..7] {
+            *end = tabs.next().ok_or_else(|| {
+                std::io::Error::new(std::io::ErrorKind::InvalidData, "unexpected EOL")
+            })?;
+        }
+        self.ends[7] = tabs.next().unwrap_or(self.line.len());
+        Ok(len)
+    }
+
+    pub(super) fn field(&self, index: usize) -> &str {
+        let start = if index == 0 {
+            0
+        } else {
+            self.ends[index - 1] + 1
+        };
+        &self.line[start..self.ends[index]]
+    }
+
+    pub(super) fn samples(&self) -> &str {
+        let samples = self.line.get(self.ends[7] + 1..).unwrap_or("");
+        if samples == "." || samples.starts_with(".\t") {
+            ""
+        } else {
+            samples
+        }
+    }
+
+    pub(super) fn first_id(&self) -> &str {
+        first_id_str(self.field(2))
+    }
+}
+
+/// Borrowed metadata view over a text VCF record.
 ///
 /// Text VCF matrix reads use this to evaluate metadata predicates and append
 /// returned variant rows without allocating a full [`VariantRecord`] first.
 pub(super) struct TextVariantView<'a> {
     chrom: &'a str,
     pos: u32,
-    ids: noodles::record::Ids<'a>,
+    id: &'a str,
     ref_allele: &'a str,
-    alternate_bases: noodles::record::AlternateBases<'a>,
-    qual: Option<f32>,
+    alternate_bases: &'a str,
+    qual: Option<f64>,
 }
 
 pub(super) struct PreparedTextCandidate<'a> {
@@ -52,7 +105,7 @@ impl VariantMetadataView for TextVariantView<'_> {
     }
 
     fn id(&self) -> &str {
-        first_id_str(self.ids.as_ref())
+        self.id
     }
 
     fn a0(&self) -> &str {
@@ -60,7 +113,7 @@ impl VariantMetadataView for TextVariantView<'_> {
     }
 
     fn a1(&self) -> &str {
-        first_alt_allele_str(self.alternate_bases.as_ref()).unwrap_or("")
+        first_alt_allele_str(self.alternate_bases).unwrap_or("")
     }
 
     fn ref_allele(&self) -> Option<&str> {
@@ -68,10 +121,10 @@ impl VariantMetadataView for TextVariantView<'_> {
     }
 
     fn alt_allele(&self) -> Option<&str> {
-        Some(self.alternate_bases.as_ref())
+        Some(self.alternate_bases)
     }
 
-    fn qual(&self) -> Option<f32> {
+    fn qual(&self) -> Option<f64> {
         self.qual
     }
 }
@@ -131,13 +184,17 @@ pub(super) fn skip_variant_for_region<V: VariantMetadataView + ?Sized>(
 
 pub(super) fn text_variant_view_from_text_record<'a>(
     path: &Path,
-    record: &'a noodles::Record,
+    record: &'a TextRecord,
 ) -> Result<TextVariantView<'a>> {
     let chrom = text_record_chrom(path, record)?;
     let pos = text_record_pos(path, record)?;
-    let ref_allele = record.reference_bases();
-    let alternate_bases = record.alternate_bases();
-    let alt_allele = alternate_bases.as_ref();
+    let ref_allele = record.field(3);
+    let alternate_bases = record.field(4);
+    let alt_allele = if alternate_bases == "." {
+        ""
+    } else {
+        alternate_bases
+    };
     // Validate the first ALT while the path and coordinates are available, but
     // keep the full ALT field borrowed for metadata output.
     let _ = first_alt_allele_str(alt_allele).ok_or_else(|| {
@@ -146,16 +203,20 @@ pub(super) fn text_variant_view_from_text_record<'a>(
             format!("vcf record {chrom}:{pos} has fewer than two alleles"),
         )
     })?;
-    let qual = record
-        .quality_score()
-        .transpose()
-        .map_err(|error| GenoioError::invalid_source(path, format!("vcf qual error: {error}")))?
-        .and_then(finite_qual);
+    let qual = match record.field(5) {
+        "." => None,
+        raw => {
+            let value = raw.parse::<f64>().map_err(|error| {
+                GenoioError::invalid_source(path, format!("vcf qual error: {error}"))
+            })?;
+            value.is_finite().then_some(value)
+        }
+    };
 
     Ok(TextVariantView {
         chrom,
         pos,
-        ids: record.ids(),
+        id: record.first_id(),
         ref_allele,
         alternate_bases,
         qual,
@@ -165,7 +226,7 @@ pub(super) fn text_variant_view_from_text_record<'a>(
 /// Apply candidate-local metadata policy shared by stateless and persistent text reads.
 pub(super) fn prepare_text_candidate<'a>(
     path: &Path,
-    record: &'a noodles::Record,
+    record: &'a TextRecord,
     region: Option<&RegionPredicate>,
     variant_filter: Option<&VariantFilter>,
     retention: &mut RetainedVariantState,
@@ -192,7 +253,7 @@ pub(super) fn prepare_text_candidate<'a>(
 
 pub(super) fn append_public_variant_metadata_from_text_record(
     path: &Path,
-    record: &noodles::Record,
+    record: &TextRecord,
     variants: &mut VariantMetadataBuffers,
 ) -> Result<()> {
     let view = text_variant_view_from_text_record(path, record)?;
@@ -208,8 +269,8 @@ pub(super) fn append_public_variant_metadata_from_text_view(
     variants.push_view(variant)
 }
 
-fn text_record_chrom<'a>(path: &Path, record: &'a noodles::Record) -> Result<&'a str> {
-    let chrom = record.reference_sequence_name();
+fn text_record_chrom<'a>(path: &Path, record: &'a TextRecord) -> Result<&'a str> {
+    let chrom = record.field(0);
     if chrom.is_empty() {
         return Err(GenoioError::invalid_source(
             path,
@@ -219,12 +280,17 @@ fn text_record_chrom<'a>(path: &Path, record: &'a noodles::Record) -> Result<&'a
     Ok(chrom)
 }
 
-fn text_record_pos(path: &Path, record: &noodles::Record) -> Result<u32> {
-    let pos = record
-        .variant_start()
-        .transpose()
-        .map_err(|error| GenoioError::invalid_source(path, format!("vcf position error: {error}")))?
-        .ok_or_else(|| GenoioError::invalid_source(path, "vcf record position is missing"))?;
+fn text_record_pos(path: &Path, record: &TextRecord) -> Result<u32> {
+    let raw = record.field(1);
+    if raw == "0" {
+        return Err(GenoioError::invalid_source(
+            path,
+            "vcf record position is missing",
+        ));
+    }
+    let pos = raw.parse::<std::num::NonZeroUsize>().map_err(|error| {
+        GenoioError::invalid_source(path, format!("vcf position error: {error}"))
+    })?;
     u32::try_from(pos.get())
         .map_err(|_| GenoioError::invalid_source(path, "vcf record position is out of range"))
 }
@@ -319,11 +385,28 @@ mod tests {
 
     use super::*;
 
-    fn read_text_record(line: &str) -> noodles::Record {
+    #[test]
+    fn reusable_text_record_handles_buffer_boundaries_and_sites_only_rows() {
+        let input = b"1\t1\t.\tA\tG\t30.1\tPASS\t.\tGT\t0/1\r\n2\t2\trs2\tG\tA\t.\t.\t.";
+        let mut reader = std::io::BufReader::with_capacity(3, &input[..]);
+        let mut record = TextRecord::default();
+        record.read_from(&mut reader).unwrap();
+        assert_eq!(record.field(5), "30.1");
+        assert_eq!(record.samples(), "GT\t0/1");
+        record.read_from(&mut reader).unwrap();
+        assert_eq!(record.first_id(), "rs2");
+        assert_eq!(record.samples(), "");
+        assert_eq!(record.read_from(&mut reader).unwrap(), 0);
+        assert!(record
+            .read_from(&mut &b"1\t2\trs2\tG\tA\t.\t.\n"[..])
+            .is_err());
+    }
+
+    fn read_text_record(line: &str) -> TextRecord {
         let mut reader = noodles::io::Reader::new(Cursor::new(line.as_bytes()));
-        let mut record = noodles::Record::default();
-        reader
-            .read_record(&mut record)
+        let mut record = TextRecord::default();
+        record
+            .read_from(reader.get_mut())
             .expect("record should parse");
         record
     }
